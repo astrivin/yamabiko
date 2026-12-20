@@ -76,49 +76,51 @@ func (d streamDialer) DialContext(ctx context.Context, network, addr string) (ne
 	return d.fallback.DialContext(ctx, network, addr)
 }
 
-// runSocksMode runs yamabiko as a local SOCKS5/HTTP proxy with NO TUN (no admin
-// needed): a gVisor netstack originates each proxied connection's IP packets out
-// over the tsubasa tunnel, and the SOCKS/HTTP inbound feeds it. v1 uses the
-// legacy exits/server (addrs[0]) and all non-node transports.
+// runSocksMode runs the local SOCKS5/HTTP proxy and TCP forwards without a TUN.
+// A netstack originates proxied connections when the exit has no streams;
+// forwards always use streams. Fake-TCP still needs raw-socket privileges.
+// This mode uses the legacy exits/server (addrs[0]) and non-node transports.
 //
 // It runs until parent is done or the inbound fails. ready, when not nil, is
 // called once the inbound is listening, with the address it listens on.
 func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs []*net.UDPAddr, exitNames []string, socksAddr, cfgPath string, ready func(net.Addr)) error {
 	if len(addrs) == 0 {
-		return errors.New("socks-listen needs exits/server (nodes not supported in socks mode yet)")
+		return errors.New("proxy mode needs exits/server (nodes not supported in proxy mode yet)")
 	}
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
 
-	localPfx, local6 := tunAddrs(doc) // validated at startup
-
-	resolver, err := parseIPv4ConfigAddr("apps.smart-dns", doc.Str("apps.smart-dns", "1.1.1.1"), "1.1.1.1")
-	if err != nil {
-		return err
-	}
-	mtu := uint32(tunMTU(doc))
-
-	q := make(chan []byte, 512)
-	ns, err := netstack.NewOriginator(mtu, localPfx.Addr(), resolver, func(p []byte) error {
-		select {
-		case q <- append([]byte(nil), p...):
-		default: // drop on overflow rather than stall the stack
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	defer ns.Close()
-	if local6.IsValid() { // IPv6 is carried: a target that is an IPv6 address is reached as packets too
-		if err := ns.AddAddress(local6.Addr()); err != nil {
+	var app relay.PacketIO = forwardApp{ctx.Done()}
+	var ns *netstack.Originator
+	if socksAddr != "" {
+		localPfx, local6 := tunAddrs(doc) // validated at startup
+		resolver, err := parseIPv4ConfigAddr("apps.smart-dns", doc.Str("apps.smart-dns", "1.1.1.1"), "1.1.1.1")
+		if err != nil {
 			return err
 		}
+		q := make(chan []byte, 512)
+		ns, err = netstack.NewOriginator(uint32(tunMTU(doc)), localPfx.Addr(), resolver, func(p []byte) error {
+			select {
+			case q <- append([]byte(nil), p...):
+			default: // drop on overflow rather than stall the stack
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		defer ns.Close()
+		if local6.IsValid() { // IPv6 targets can also be reached as packets
+			if err := ns.AddAddress(local6.Addr()); err != nil {
+				return err
+			}
+		}
+		go ns.Run(ctx)
+		app = &originatorApp{ns: ns, q: q}
 	}
-	go ns.Run(ctx)
-	app := &originatorApp{ns: ns, q: q}
 
 	var client relay.Transport
+	defer func() { stop(); waitWires(client) }() // also on listener, metrics or control setup failure
 	started := false
 	tp, err := parseYamabikoTransport(doc.Str("transport", "udp"))
 	if err != nil {
@@ -135,6 +137,7 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 		udpCtx, udpCancel := context.WithCancel(ctx)
 		defer udpCancel()
 		udpCli := relay.NewPacketClient(app, addrs, cfg, doc.Dur("keepalive", 15*time.Second))
+		client = udpCli
 		udpDone := make(chan error, 1)
 		go func() { udpDone <- udpCli.Start(udpCtx) }()
 		select {
@@ -169,37 +172,51 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 		}
 	}
 
-	ln, err := net.Listen("tcp", socksAddr)
+	so, _ := client.(streamOpener)
+	var forwardReady func(net.Addr)
+	if socksAddr == "" {
+		forwardReady = ready
+	}
+	stopForwards, forwardDone, err := startTCPForwards(ctx, doc, so, forwardReady)
 	if err != nil {
 		return err
 	}
-	defer ln.Close()
-	socksDone := make(chan error, 1)
-	dialer := streamDialer{fallback: ns}
-	if do, ok := client.(datagramOpener); ok && doc.Bool("streams.udp", false) {
-		dialer.udp = do // SOCKS5 UDP as datagrams on streams, when the config says so
-	}
-	if so, ok := client.(streamOpener); ok && doc.Bool("streams.tcp", true) {
-		dialer.streams = so
-		if so.StreamsAvailable() {
-			log.Printf("yamabiko: the exit takes streams: proxied TCP ends here and the exit opens the connection")
+	defer stopForwards()
+	var socksDone <-chan error
+	if socksAddr != "" {
+		ln, err := net.Listen("tcp", socksAddr)
+		if err != nil {
+			return err
 		}
+		defer ln.Close()
+		done := make(chan error, 1)
+		socksDone = done
+		dialer := streamDialer{fallback: ns}
+		if do, ok := client.(datagramOpener); ok && doc.Bool("streams.udp", false) {
+			dialer.udp = do // SOCKS5 UDP as datagrams on streams, when the config says so
+		}
+		if so != nil && doc.Bool("streams.tcp", true) {
+			dialer.streams = so
+			if so.StreamsAvailable() {
+				log.Printf("yamabiko: the exit takes streams: proxied TCP ends here and the exit opens the connection")
+			}
+		}
+		access, err := socksAccess(doc)
+		if err != nil {
+			return err
+		}
+		access.Logf = log.Printf
+		inbound := socks.NewServer(ln, dialer)
+		if err := inbound.SetAccess(access); err != nil {
+			return err
+		}
+		go func() { done <- inbound.Run(ctx) }()
+		if ready != nil {
+			ready(ln.Addr())
+		}
+		go watchSocksAccess(ctx, cfgPath, inbound, socksAddr)
+		log.Printf("yamabiko: SOCKS5/HTTP inbound on %s -> tsubasa exit %s (system-proxy mode, no TUN); serves %s", socksAddr, addrs[0], describeSocksAccess(socksAddr, access))
 	}
-	access, err := socksAccess(doc)
-	if err != nil {
-		return err
-	}
-	access.Logf = log.Printf
-	inbound := socks.NewServer(ln, dialer)
-	if err := inbound.SetAccess(access); err != nil {
-		return err
-	}
-	go func() { socksDone <- inbound.Run(ctx) }()
-	if ready != nil {
-		ready(ln.Addr())
-	}
-	go watchSocksAccess(ctx, cfgPath, inbound, socksAddr)
-	log.Printf("yamabiko: SOCKS5/HTTP inbound on %s -> tsubasa exit %s (system-proxy mode, no TUN); serves %s", socksAddr, addrs[0], describeSocksAccess(socksAddr, access))
 
 	if addr := strings.TrimSpace(doc.Str("metrics", "")); addr != "" {
 		stopMetrics, err := metrics.Serve(addr, client.Stats, client.Hops)
@@ -223,8 +240,9 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 	}
 	select {
 	case <-ctx.Done():
-		waitWires(client)
 		return nil
+	case err := <-forwardDone:
+		return err
 	case err := <-socksDone:
 		if err == nil {
 			return errors.New("SOCKS/HTTP server stopped unexpectedly")

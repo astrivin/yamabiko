@@ -76,11 +76,18 @@ paths     = 1               # sockets to the server, each a path of the one sess
                             # its own source port. Routers send different source ports
                             # over different links, which lose differently; each end
                             # measures every path and sends on those that lose least.
-                            # Try 4 on a lossy long-haul path. UDP transport only.
+                            # Try 4 on a lossy path. UDP or fake-TCP; fake-TCP mainly uses the best one.
 
 # Local control / metrics (top-level — must come before any [section]).
 control = "127.0.0.1:9301"  # GUI/CLI API: /status /switch /config /connections /nodes /subscription /logs /quit
 # metrics = "127.0.0.1:9302" # Prometheus at /metrics
+
+# Local TCP forwarding, through the exit's reliable streams. The listener is
+# loopback-only; the target is opened by the server. The server needs -streams
+# and, for its loopback, -stream-allow 127.0.0.1:8080. UDP/fake-TCP transports.
+# tcp-forward = ["127.0.0.1:18080=127.0.0.1:8080"]
+# Omit tun-addr to run only these forwards, or combine with socks-listen.
+# Forward-only mode opens no TUN or packet stack (also suitable for Android).
 
 [fec]                       # forward error correction (set on both ends)
 enabled = true

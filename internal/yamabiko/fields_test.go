@@ -389,6 +389,7 @@ password = "pw"
 nodes = ["tsubasa://pw@198.51.100.2:443#b"]
 active = "b"
 tun-addr = "10.9.0.2/24"
+tcp-forward = ["127.0.0.1:18080=127.0.0.1:8080"]
 look = "quic"
 look-name = "www.example.org"
 `)

@@ -69,7 +69,7 @@ var knownKeys = map[string]bool{
 	"apps.enabled": true, "apps.smart-dns": true,
 	"apps.direct": true, "apps.smart": true, "apps.proxy": true,
 	"transport": true, "tcp-sni": true, "tcp-insecure": true,
-	"socks-listen": true, "reorder": true, "paths": true,
+	"socks-listen": true, "tcp-forward": true, "reorder": true, "paths": true,
 	"subscription.url": true, "subscription.updated": true, "subscription.nodes": true,
 	"names.enabled": true, "names.auto": true, "names.domestic": true, "names.probe": true, "names.subnet": true,
 	"names.remember": true, "names.serve-stale": true,
@@ -154,7 +154,7 @@ func prepare(doc *conf.Doc, verbose bool) (*prepared, error) {
 		}
 	}
 	tunAddr := doc.Str("tun-addr", "")
-	if tunAddr == "" && strings.TrimSpace(doc.Str("socks-listen", "")) == "" {
+	if tunAddr == "" && !proxyMode(doc) {
 		return nil, errors.New("tun-addr required (e.g. tun-addr = \"10.9.0.2/24\")")
 	}
 
@@ -204,7 +204,7 @@ func prepare(doc *conf.Doc, verbose bool) (*prepared, error) {
 	// With the adapter, the host's traffic goes into the tunnel, and the
 	// tunnel's own wire must not: see wireControl.
 	tunName := doc.Str("tun", "yamabiko0")
-	if strings.TrimSpace(doc.Str("socks-listen", "")) == "" {
+	if !proxyMode(doc) {
 		cfg.Control = wireControl(tunName)
 		probeControl = cfg.Control
 	}
@@ -263,9 +263,9 @@ func Main() {
 	tunAddr, tunName, tp := pre.tunAddr, pre.tunName, pre.tp
 	activeNode, haveNode, activeNodeBuild := pre.activeNode, pre.haveNode, pre.activeNodeBuild
 
-	// SOCKS/HTTP "system proxy" mode: no TUN, no admin — a netstack originates
-	// proxied connections over the tunnel. Mutually exclusive with the TUN path.
-	if socksAddr := strings.TrimSpace(doc.Str("socks-listen", "")); socksAddr != "" {
+	// Local proxies and forward-only mode use no adapter. Fake-TCP still
+	// needs raw-socket privileges even when there is no TUN.
+	if socksAddr := strings.TrimSpace(doc.Str("socks-listen", "")); proxyMode(doc) {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := runSocksMode(ctx, doc, cfg, addrs, exitNames, socksAddr, path, nil); err != nil {
@@ -540,6 +540,14 @@ func Main() {
 		hosts: func() *netcfg.HostRoutes { return deskHosts }, devName: dev.Name(),
 	})
 	streams.setOpener(live) // the streams of the client a connection goes by
+	stopForwards, forwardDone, err := startTCPForwards(ctx, doc, live, nil)
+	if err != nil {
+		stop()
+		waitDesk()
+		waitWires(live.transports()...)
+		log.Fatalf("yamabiko: %v", err)
+	}
+	defer stopForwards()
 	if len(lanes) > 0 || desk != nil {
 		// Lanes: each is set to a node whose client runs beside the active
 		// one, and a rule that names a lane sends its names there. Without
@@ -667,7 +675,12 @@ func Main() {
 		defer undo()
 	}
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-forwardDone:
+		log.Printf("yamabiko: %v", err)
+		stop()
+	}
 	waitDesk() // its resolvers' connections close while the routes still stand
 	waitWires(live.transports()...)
 }

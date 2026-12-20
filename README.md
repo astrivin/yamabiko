@@ -9,6 +9,9 @@
 
 # yamabiko
 
+This fork's FakeTCP, Android CLI, manual builds and TCP forwarding are documented
+in the [deployment guide (中文)](docs/faketcp-guide.zh-CN.md).
+
 **A VPN client for unreliable links.** yamabiko sends all of a computer's
 traffic, or only the applications you choose, through a
 [tsubasa](https://github.com/AFK-in-RL/tsubasa) tunnel to a server you run,
@@ -439,7 +442,12 @@ on that lane left by the new one.
   taken out by the next. Not run there: TCP through the adapter (with both
   ends on one machine it would loop), and anything by hand. There is no
   gateway and no routing by application.
-- **iOS is a preview; Android is not there.** `mobile/vpn` is yamabiko as
+- **Android arm64 has a command-line build.** SOCKS and TCP forwarding need
+  no Android VPN app; FakeTCP additionally needs root with raw-socket and
+  firewall access. The [fork guide](docs/faketcp-guide.zh-CN.md) covers builds
+  and setup. Android system VPN/TUN integration has not been added or tried
+  on a device in this branch.
+- **iOS is a preview.** `mobile/vpn` is yamabiko as
   the system's VPN service on iOS: the adapter mode over an adapter the
   system owns. Its core is tested on a desktop and the build compiles the
   application, but it has run on no phone; a release carries it unsigned,

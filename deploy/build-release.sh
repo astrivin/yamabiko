@@ -5,10 +5,11 @@
 # Usage: deploy/build-release.sh VERSION [os/arch ...]
 #        (default targets: linux/amd64 linux/arm64 windows/amd64 darwin/arm64
 #        freebsd/amd64 freebsd/arm64)
-# Environment: PANEL_DIR, the desktop panel as `flutter build windows --release`
+# Environment: WITH_GUI=0 builds a Windows CLI archive without the panel.
+#        Otherwise PANEL_DIR, the desktop panel as `flutter build windows --release`
 #        leaves it in gui/build/windows/x64/runner/Release: a Windows archive
 #        with yamabiko in it carries the panel beside it, and is not built
-#        without.
+#        without. Android arm64 builds the command only (no APK or panel).
 #
 # Output: dist/yamabiko-VERSION-OS-ARCH.tar.gz (.zip for Windows, which package
 # managers there unpack), each holding the command
@@ -86,7 +87,7 @@ for target in "${targets[@]}"; do
 	bins=()
 	for cmd in "${cmds[@]}"; do bins+=("$out/$cmd$ext"); done
 	third_party_licenses "${bins[@]}" > "$out/THIRD-PARTY-LICENSES.txt"
-	if [ "$os" = windows ] && [ "$has_yamabiko" = 1 ]; then
+	if [ "$os" = windows ] && [ "$has_yamabiko" = 1 ] && [ "${WITH_GUI:-1}" != 0 ]; then
 		# The panel starts the yamabiko beside it; the licences of what it is
 		# built from are in data/flutter_assets/NOTICES.Z, which it carries.
 		if [ -z "${PANEL_DIR:-}" ] || [ ! -f "$PANEL_DIR/yamabiko_gui.exe" ]; then
@@ -100,10 +101,12 @@ for target in "${targets[@]}"; do
 	fi
 	cp LICENSE NOTICE README.md README.ja.md CHANGELOG.md THREAT-MODEL.md yamabiko.example.toml "$out/"
 	# The README links to it; yamabiko's tree has none.
-	if [ -f docs/how-it-works.md ]; then
-		mkdir -p "$out/docs"
-		cp docs/how-it-works.md "$out/docs/"
-	fi
+	for doc in docs/how-it-works.md docs/faketcp-guide.zh-CN.md; do
+		if [ -f "$doc" ]; then
+			mkdir -p "$out/docs"
+			cp "$doc" "$out/docs/"
+		fi
+	done
 	cp -r deploy "$out/deploy"
 	# Fixed order, owner, times and modes, and no timestamp in the gzip header:
 	# the archive depends on its contents alone. A zip the same way, written by

@@ -353,6 +353,11 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		hosts: func() *netcfg.HostRoutes { return nil }, systemAdapter: true,
 	})
 	streams.setOpener(live)
+	stopForwards, forwardDone, err := startTCPForwards(ctx, doc, live, nil)
+	if err != nil {
+		return err
+	}
+	defer stopForwards()
 	if len(lanes) > 0 || desk != nil { // without lanes, a list may still name networks to refuse
 		_, routing, _ := laneRoutingOf(doc, desk) // validated by prepare
 		if desk != nil {
@@ -406,6 +411,8 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	select {
 	case <-ctx.Done():
 		return nil
+	case err := <-forwardDone:
+		return err
 	case err := <-muxEnded:
 		if ctx.Err() != nil {
 			return nil

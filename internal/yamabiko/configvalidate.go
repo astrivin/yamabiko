@@ -31,6 +31,7 @@ func validateYamabikoDoc(d *conf.Doc) error {
 		"names.domestic":     true, "names.probe": true,
 		"socks.allow": true, "socks.no-key": true,
 		"gateway.lan": true,
+		"tcp-forward": true,
 	}
 	for _, key := range d.Keys() {
 		if !knownKeys[key] && !strings.HasPrefix(key, socksKeysTable) && !strings.HasPrefix(key, lanesTable) {
@@ -149,9 +150,12 @@ func validateYamabikoDoc(d *conf.Doc) error {
 	if err := validateEndpointList(d); err != nil {
 		return err
 	}
+	if _, err := tcpForwards(d); err != nil {
+		return err
+	}
 	tunAddr := strings.TrimSpace(d.Str("tun-addr", ""))
 	if tunAddr == "" {
-		if strings.TrimSpace(d.Str("socks-listen", "")) == "" {
+		if !proxyMode(d) {
 			return fmt.Errorf("tun-addr required")
 		}
 		tunAddr = socksTunAddr // SOCKS mode's internal netstack default
@@ -202,8 +206,8 @@ func validateYamabikoDoc(d *conf.Doc) error {
 	if _, err := prefixList(d, "gateway.lan"); err != nil {
 		return err
 	}
-	if d.Bool("gateway.enabled", false) && strings.TrimSpace(d.Str("socks-listen", "")) != "" {
-		return fmt.Errorf("gateway.enabled needs the network adapter (tun-addr), not socks-listen")
+	if d.Bool("gateway.enabled", false) && proxyMode(d) {
+		return fmt.Errorf("gateway.enabled needs the network adapter (tun-addr), not proxy mode")
 	}
 	lanes, err := validateLanes(d)
 	if err != nil {
@@ -277,8 +281,8 @@ func validateEndpointList(d *conf.Doc) error {
 		if active := strings.TrimSpace(d.Str("active", "")); active != "" && !seen[active] {
 			return fmt.Errorf("active node %q does not exist", active)
 		}
-		if strings.TrimSpace(d.Str("socks-listen", "")) != "" {
-			return fmt.Errorf("socks-listen needs exits/server; nodes are not supported in socks mode yet")
+		if proxyMode(d) {
+			return fmt.Errorf("proxy mode needs exits/server; nodes are not supported in proxy mode yet")
 		}
 		return nil
 	}

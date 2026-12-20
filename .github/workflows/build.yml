@@ -1,0 +1,100 @@
+name: Build
+
+on:
+  # Register the workflow on the feature branch without changing main.
+  # Later builds can be dispatched with the CLI and --ref.
+  push:
+    branches: [feat/faketcp-android-forward]
+    paths: [.github/workflows/build.yml]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform (Android is a root-capable arm64 CLI)
+        type: choice
+        default: linux-amd64
+        options:
+          - linux-amd64
+          - linux-arm64
+          - windows-amd64
+          - darwin-amd64
+          - darwin-arm64
+          - freebsd-amd64
+          - freebsd-arm64
+          - android-arm64
+          - all
+      gui:
+        description: Include the existing Windows amd64 panel (choose windows-amd64 or all)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        env:
+          PLATFORM: ${{ inputs.platform || 'linux-amd64' }}
+          GUI: ${{ inputs.gui }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          targets = ["linux-amd64", "linux-arm64", "windows-amd64", "darwin-amd64", "darwin-arm64", "freebsd-amd64", "freebsd-arm64", "android-arm64"]
+          selected, gui = os.environ["PLATFORM"], os.environ["GUI"] == "true"
+          if selected != "all":
+              if selected not in targets:
+                  raise SystemExit("unsupported platform")
+              targets = [selected]
+          if gui and "windows-amd64" not in targets:
+              raise SystemExit("the existing desktop panel supports windows-amd64; select windows-amd64 or all")
+          matrix = []
+          for target in targets:
+              panel = gui and target == "windows-amd64"
+              matrix.append({"platform": target, "gui": panel, "runner": "windows-latest" if panel else "ubuntu-latest"})
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps({"include": matrix}) + "\n")
+          PY
+
+  build:
+    needs: targets
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: subosito/flutter-action@v2
+        if: matrix.gui
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+      - name: Build the Windows panel
+        if: matrix.gui
+        working-directory: gui
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - name: Build and package
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          WITH_GUI: ${{ matrix.gui && '1' || '0' }}
+        run: |
+          if [ "$WITH_GUI" = 1 ]; then
+            export PANEL_DIR="$PWD/gui/build/windows/x64/runner/Release"
+          fi
+          bash deploy/build-release.sh "build-${GITHUB_SHA:0:12}" "${PLATFORM/-//}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yamabiko-${{ matrix.platform }}${{ matrix.gui && '-gui' || '-cli' }}
+          path: dist/*
+          if-no-files-found: error

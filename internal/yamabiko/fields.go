@@ -57,6 +57,7 @@ type cfgFields struct {
 	TCPSNI      string         `json:"tcp_sni"`
 	TCPInsecure bool           `json:"tcp_insecure"`
 	SocksListen string         `json:"socks_listen"`
+	TCPForward  []string       `json:"tcp_forward,omitempty"`
 	Window      string         `json:"window"`
 	Policy      string         `json:"policy"`
 	Calibrate   bool           `json:"calibrate"`
@@ -177,6 +178,7 @@ func fieldsFromDoc(d *conf.Doc) cfgFields {
 		TCPSNI:         d.Str("tcp-sni", ""),
 		TCPInsecure:    d.Bool("tcp-insecure", false),
 		SocksListen:    d.Str("socks-listen", ""),
+		TCPForward:     d.Strs("tcp-forward"),
 		Window:         d.Str("window", "auto"),
 		Policy:         d.Str("policy", "auto"),
 		Calibrate:      d.Bool("calibrate", true),
@@ -376,6 +378,9 @@ func composeTOML(f cfgFields, password string) string {
 	}
 	if f.SocksListen != "" {
 		fmt.Fprintf(&b, "socks-listen = %s\n", q(f.SocksListen))
+	}
+	if len(f.TCPForward) > 0 {
+		fmt.Fprintf(&b, "tcp-forward = %s\n", arr(f.TCPForward))
 	}
 	if f.DNS != nil { // absent stays absent: the defaults apply; empty is written, and turns it off
 		fmt.Fprintf(&b, "dns = %s\n", arr(f.DNS))
