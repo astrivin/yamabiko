@@ -1,29 +1,19 @@
 name: Build
+run-name: Build ${{ inputs.commit || github.ref_name }} (${{ inputs.targets }})
 
 on:
-  # Register the workflow on the feature branch without changing main.
-  # Later builds can be dispatched with the CLI and --ref.
-  push:
-    branches: [feat/faketcp-android-forward]
-    paths: [.github/workflows/build.yml]
   workflow_dispatch:
     inputs:
-      platform:
-        description: Target platform (Android is a root-capable arm64 CLI)
-        type: choice
+      commit:
+        description: Branch, tag or full commit SHA (empty uses the selected branch)
+        type: string
+      targets:
+        description: Comma-separated targets, e.g. linux-amd64,android-arm64, or all
+        type: string
         default: linux-amd64
-        options:
-          - linux-amd64
-          - linux-arm64
-          - windows-amd64
-          - darwin-amd64
-          - darwin-arm64
-          - freebsd-amd64
-          - freebsd-arm64
-          - android-arm64
-          - all
+        required: true
       gui:
-        description: Include the existing Windows amd64 panel (choose windows-amd64 or all)
+        description: Also build the Windows amd64 panel with its required runtime files
         type: boolean
         default: false
 
@@ -35,22 +25,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
+      sha: ${{ steps.source.outputs.commit }}
     steps:
       - id: targets
         env:
-          PLATFORM: ${{ inputs.platform || 'linux-amd64' }}
+          TARGETS: ${{ inputs.targets }}
           GUI: ${{ inputs.gui }}
         run: |
           python3 - <<'PY'
-          import json, os
-          targets = ["linux-amd64", "linux-arm64", "windows-amd64", "darwin-amd64", "darwin-arm64", "freebsd-amd64", "freebsd-arm64", "android-arm64"]
-          selected, gui = os.environ["PLATFORM"], os.environ["GUI"] == "true"
-          if selected != "all":
-              if selected not in targets:
-                  raise SystemExit("unsupported platform")
-              targets = [selected]
+          import json, os, re
+          supported = ["linux-amd64", "linux-arm64", "windows-amd64", "darwin-amd64", "darwin-arm64", "freebsd-amd64", "freebsd-arm64", "android-arm64"]
+          requested, gui = os.environ["TARGETS"].strip(), os.environ["GUI"] == "true"
+          targets = supported if requested == "all" else list(dict.fromkeys(re.split(r"[\s,]+", requested)))
+          if any(target not in supported for target in targets):
+              raise SystemExit("targets must be all or a list of: " + ", ".join(supported))
           if gui and "windows-amd64" not in targets:
-              raise SystemExit("the existing desktop panel supports windows-amd64; select windows-amd64 or all")
+              raise SystemExit("the desktop panel requires windows-amd64 in targets")
           matrix = []
           for target in targets:
               panel = gui and target == "windows-amd64"
@@ -58,6 +48,16 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write("matrix=" + json.dumps({"include": matrix}) + "\n")
           PY
+      - uses: actions/checkout@v7
+        id: source
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Record source commit
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: |
+          printf 'Source commit: `%s`\n' "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: targets
@@ -69,10 +69,33 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.targets.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # Keep the build here so older source commits need no new helper script.
+      - name: Build executable
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SOURCE_SHA: ${{ needs.targets.outputs.sha }}
+        run: |
+          os=${PLATFORM%-*}
+          arch=${PLATFORM##*-}
+          ext=""
+          [ "$os" != windows ] || ext=.exe
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+            go build -trimpath \
+              -ldflags "-s -w -X github.com/AFK-in-RL/tsubasa/version.Version=build-${SOURCE_SHA:0:12}" \
+              -o "dist/yamabiko-$PLATFORM$ext" ./cmd/yamabiko
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yamabiko-${{ matrix.platform }}
+          path: dist/yamabiko-${{ matrix.platform }}${{ startsWith(matrix.platform, 'windows-') && '.exe' || '' }}
+          if-no-files-found: error
       - uses: subosito/flutter-action@v2
         if: matrix.gui
         with:
@@ -84,17 +107,20 @@ jobs:
         run: |
           flutter pub get
           flutter build windows --release
-      - name: Build and package
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          WITH_GUI: ${{ matrix.gui && '1' || '0' }}
+      - name: Collect the panel runtime
+        if: matrix.gui
         run: |
-          if [ "$WITH_GUI" = 1 ]; then
-            export PANEL_DIR="$PWD/gui/build/windows/x64/runner/Release"
-          fi
-          bash deploy/build-release.sh "build-${GITHUB_SHA:0:12}" "${PLATFORM/-//}"
-      - uses: actions/upload-artifact@v4
+          panel=gui/build/windows/x64/runner/Release
+          go run ./gui/tool/checkicons "$panel"
+          out=dist/yamabiko-windows-amd64-gui
+          mkdir -p "$out"
+          # The panel launches yamabiko.exe beside it; Flutter needs its DLLs and data.
+          cp dist/yamabiko-windows-amd64.exe "$out/yamabiko.exe"
+          cp "$panel/yamabiko_gui.exe" "$panel/"*.dll "$out/"
+          cp -R "$panel/data" "$out/"
+      - uses: actions/upload-artifact@v7
+        if: matrix.gui
         with:
-          name: yamabiko-${{ matrix.platform }}${{ matrix.gui && '-gui' || '-cli' }}
-          path: dist/*
+          name: yamabiko-windows-amd64-gui
+          path: dist/yamabiko-windows-amd64-gui/*
           if-no-files-found: error

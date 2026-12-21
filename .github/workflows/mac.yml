@@ -29,8 +29,8 @@ jobs:
     runs-on: macos-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: the framework
@@ -45,7 +45,7 @@ jobs:
           # asks for, and go.sum has no sums for them: what is built after
           # this step is built from the two files as committed.
           git checkout -- go.mod go.sum
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Yamabiko.xcframework
           path: Yamabiko.xcframework
@@ -93,7 +93,7 @@ jobs:
           flutter test integration_test/app_test.dart -d "$UDID" \
             --dart-define=EXIT=127.0.0.1:15300 --dart-define=PASSWORD=only-for-this-run \
             --dart-define=PAGE="$PAGE" --dart-define=PAGE_BYTES=262144
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: trial-on-simulator
@@ -107,7 +107,7 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr yamabiko-trial-unsigned.ipa Payload
           ls -la yamabiko-trial-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: yamabiko-trial-unsigned
@@ -145,7 +145,7 @@ jobs:
           cp -R "$APP" Payload/
           zip -qr yamabiko-vpn-unsigned.ipa Payload
           ls -la yamabiko-vpn-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: yamabiko-vpn-unsigned
