@@ -1,3 +1,5 @@
+github.com/AFK-in-RL/tsubasa v1.300.7 h1:nzzZlqdqLMg2wzq9FZAD4E2Fe6dspGTlZ22U+KkEkR8=
+github.com/AFK-in-RL/tsubasa v1.300.7/go.mod h1:qgr+vqfkfo/Ru/dwOWTM4YBY8ExFkPiuJq5rxfYsC9I=
 github.com/astrivin/tsubasa v0.0.0-20261220083550-6905dd8b945f h1:WWFpPnWil3USoSOEzQNLlk3LhkZz6/mjVxlAM+vZZUE=
 github.com/astrivin/tsubasa v0.0.0-20261220083550-6905dd8b945f/go.mod h1:qgr+vqfkfo/Ru/dwOWTM4YBY8ExFkPiuJq5rxfYsC9I=
 github.com/google/btree v1.1.3 h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=

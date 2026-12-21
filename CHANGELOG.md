@@ -13,6 +13,29 @@ What yamabiko and the server it connects to settle in the handshake is still
 the tsubasa **wire protocol version** and what each can do;
 `yamabiko -version` prints the release and that version both.
 
+## 300.07 — 2026-12-20
+
+yamabiko 300.07 and a server of 300.05, 300.04 or 1.0.0-rc.3 work together;
+nothing on the wire changed.
+
+- **A connection to the exit no longer keeps the streams it has closed**
+  when their last packets arrived behind one that was lost: what those
+  packets carried was never taken as delivered, so the streams stayed for
+  as long as the connection did. Fixed in tsubasa's stream layer; found by
+  aborkun.
+- **Error correction makes its repairs with less copying**, and on arm64 a
+  little faster. The numbers are in tsubasa's changelog.
+
+## 300.05 — 2026-12-20
+
+yamabiko 300.05 and a server of 300.04 or 1.0.0-rc.3 work together;
+nothing on the wire changed.
+
+- **Error correction takes a third to a sixth of the processor time it did**
+  on a processor with AVX-512 and GFNI, making repairs of what is sent and
+  rebuilding what was lost of what arrives. The numbers are in tsubasa's
+  changelog.
+
 ## 300.04 — 2026-12-20
 
 ### New
