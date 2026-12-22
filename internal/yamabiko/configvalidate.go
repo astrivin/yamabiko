@@ -20,6 +20,27 @@ import (
 
 const maxYamabikoMTU = 65535
 
+// applyBandwidth is shared by config validation and client startup.
+func applyBandwidth(d *conf.Doc, cfg *relay.Config) error {
+	parse := func(key string) (int64, error) {
+		v := strings.TrimSpace(d.Str(key, "auto"))
+		if strings.EqualFold(v, "auto") {
+			return 0, nil
+		}
+		rate, err := relay.ParseRate(v)
+		if err != nil || rate <= 0 {
+			return 0, fmt.Errorf("%s: expected auto or a positive bit rate such as 30M, got %q", key, v)
+		}
+		return rate, nil
+	}
+	var err error
+	if cfg.UploadRate, err = parse("bandwidth.up"); err != nil {
+		return err
+	}
+	cfg.DownloadRate, err = parse("bandwidth.down")
+	return err
+}
+
 // validateYamabikoDoc catches config errors that would make the next yamabiko
 // start fail, without touching TUN devices, routes, DNS, or the network.
 func validateYamabikoDoc(d *conf.Doc) error {
@@ -114,6 +135,9 @@ func validateYamabikoDoc(d *conf.Doc) error {
 		Obfs: d.Bool("obfs.enabled", false), ObfsPrefix: d.Str("obfs.prefix", "none"),
 		Look: configLook(d), LookName: configLookName(d),
 		Transport: relayTransportForYamabiko(tp),
+	}
+	if err := applyBandwidth(d, &cfg); err != nil {
+		return err
 	}
 	if cfg.Look != "" && cfg.LookName == "" {
 		return fmt.Errorf("look = %q needs look-name, the server name to ask for", cfg.Look)

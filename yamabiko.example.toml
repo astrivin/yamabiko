@@ -203,6 +203,13 @@ serve-stale = "1h"                         # answers through the tunnel are kept
 tcp = true
 udp = false
 
+# Stream pacing targets in bits/s, including repair traffic. Omit either
+# direction or use "auto" for automatic pacing. Upgrade both ends before
+# setting a fixed download target. The optional max-rate still applies.
+[bandwidth]
+up = "auto"                 # e.g. "30M"
+down = "auto"               # e.g. "100M"
+
 [apps]
 enabled   = false           # turn the per-flow router on
 smart-dns = "1.1.1.1"       # resolver beyond the tunnel that the 'smart' bucket is steered to

@@ -165,9 +165,25 @@ from `gui/`; see [gui/README.md](gui/README.md).
   retransmits instead of two; in a controlled test at 7.5 % loss each way
   that took a download from about 10 to about 32 Mbit/s (tsubasa's *How it
   works* has the measurements). `streams.tcp = false` keeps TCP in packets.
-  UDP stays in packets, where error correction protects it. `max-rate =
-  "30M"` gives the line's upload speed, which streams then never go above;
-  the server's `-max-rate` does the same for downloads.
+  UDP stays in packets by default.
+- **Optional fixed stream pacing.** Add this section to yamabiko's TOML
+  to set the upload and download targets independently. Upgrade both ends
+  before enabling a fixed download. The exit needs `-streams` and no extra
+  bandwidth settings.
+
+  ```toml
+  [bandwidth]
+  up = "auto"
+  down = "100M"
+  ```
+
+  Omit a direction or use `"auto"` for automatic pacing. Positive rates use
+  decimal bits per second (`"800k"`, `"30M"`, `"1.5G"`, up to `"1000G"`).
+  All streams on one connection share the target, including repairs.
+  Choose a rate the path can sustain. Fixed mode keeps that target even
+  when congestion lowers throughput. The optional top-level `max-rate`
+  still caps stream uploads. The exit's `-max-rate` is a shared limit
+  across clients. Neither setting changes ordinary tunnel packets.
 - **A local control address.** `control` serves `/status`, `/switch`,
   `/config`, `/connections`, `/nodes`, `/subscription`, `/logs` and `/quit`
   over HTTP, to programs on this machine only: a request from another address,

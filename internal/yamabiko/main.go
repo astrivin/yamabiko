@@ -74,6 +74,7 @@ var knownKeys = map[string]bool{
 	"names.enabled": true, "names.auto": true, "names.domestic": true, "names.probe": true, "names.subnet": true,
 	"names.remember": true, "names.serve-stale": true,
 	"streams.tcp": true, "streams.udp": true,
+	"bandwidth.up": true, "bandwidth.down": true,
 	"socks.allow": true, "socks.no-key": true, // and socks-keys.<device>, lanes.<lane>
 	"gateway.enabled": true, "gateway.lan": true,
 }
@@ -188,6 +189,9 @@ func prepare(doc *conf.Doc, verbose bool) (*prepared, error) {
 		BlockIPv6: blockIPv6(doc),
 		Transport: relayTransportForYamabiko(tp),
 		Autotune:  doc.Dur("autotune", 0), Report: doc.Dur("report", 0),
+	}
+	if err := applyBandwidth(doc, &cfg); err != nil {
+		return nil, err
 	}
 	cfg.Measure = cfg.CC || cfg.Autotune > 0 || cfg.Report > 0
 	// A process told how much memory to keep within holds less of what its

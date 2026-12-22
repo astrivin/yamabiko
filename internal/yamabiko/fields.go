@@ -116,6 +116,9 @@ type cfgFields struct {
 	NamesProbe    []string `json:"names_probe,omitempty"`
 	NamesSubnet   string   `json:"names_subnet,omitempty"`
 	NamesStale    string   `json:"names_serve_stale,omitempty"`
+	// [bandwidth] controls each direction independently.
+	BandwidthUp   string `json:"bandwidth_up,omitempty"`
+	BandwidthDown string `json:"bandwidth_down,omitempty"`
 	// [streams] and the inbound's access ([socks], [socks-keys]); absent
 	// stays absent, as for the names desk.
 	StreamsTCP *bool             `json:"streams_tcp,omitempty"`
@@ -174,6 +177,8 @@ func fieldsFromDoc(d *conf.Doc) cfgFields {
 		TunMTU:         tunMTU(d),
 		MTU:            d.Int("mtu", 1452),
 		MaxRate:        d.Str("max-rate", ""),
+		BandwidthUp:    d.Str("bandwidth.up", ""),
+		BandwidthDown:  d.Str("bandwidth.down", ""),
 		Transport:      d.Str("transport", "udp"),
 		TCPSNI:         d.Str("tcp-sni", ""),
 		TCPInsecure:    d.Bool("tcp-insecure", false),
@@ -468,6 +473,15 @@ func composeTOML(f cfgFields, password string) string {
 		}
 		if v := strings.TrimSpace(f.NamesStale); v != "" {
 			fmt.Fprintf(&b, "serve-stale = %s\n", q(v))
+		}
+	}
+	if up, down := strings.TrimSpace(f.BandwidthUp), strings.TrimSpace(f.BandwidthDown); up != "" || down != "" {
+		b.WriteString("\n[bandwidth]\n")
+		if up != "" {
+			fmt.Fprintf(&b, "up = %s\n", q(up))
+		}
+		if down != "" {
+			fmt.Fprintf(&b, "down = %s\n", q(down))
 		}
 	}
 	if f.StreamsTCP != nil || f.StreamsUDP != nil {

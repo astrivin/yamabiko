@@ -37,6 +37,12 @@ keepalive = "15s"
 # metrics  = "127.0.0.1:9300" # serve metrics: JSON at /, Prometheus at /metrics, /healthz
 # control  = "127.0.0.1:9301" # control plane: GET /status, POST /switch?exit=NAME (seamless), /logs, POST /quit
 
+# Optional per-connection stream targets in bits/s, including repairs.
+# Upgrade both ends before setting a fixed download target.
+[bandwidth]
+up = "auto"                 # e.g. "30M"
+down = "auto"               # e.g. "100M"
+
 [fec]
 enabled = true              # recover loss without retransmits (enable on the server too)
 gen = 16
