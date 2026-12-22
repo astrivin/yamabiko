@@ -1,5 +1,5 @@
-github.com/astrivin/tsubasa v0.0.0-20261221102657-a80dea207273 h1:6jChv4xh2ZpuRnXZtn3QnkkNJ9qWH4UMocvRITblSx8=
-github.com/astrivin/tsubasa v0.0.0-20261221102657-a80dea207273/go.mod h1:qgr+vqfkfo/Ru/dwOWTM4YBY8ExFkPiuJq5rxfYsC9I=
+github.com/astrivin/tsubasa v0.0.0-20261222084630-41c15bbc4b82 h1:dYH9ye2Rv3E9cfFStmIFkK+KfZkZ856Dq0WAfwr1eVg=
+github.com/astrivin/tsubasa v0.0.0-20261222084630-41c15bbc4b82/go.mod h1:qgr+vqfkfo/Ru/dwOWTM4YBY8ExFkPiuJq5rxfYsC9I=
 github.com/google/btree v1.1.3 h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=
 github.com/google/btree v1.1.3/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
 github.com/sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1 h1:AzCE2RhBjLJ4WIWc/GejpNh+z30d5H1hwaB0nD9eY3o=
