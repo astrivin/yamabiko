@@ -333,6 +333,9 @@ socks-listen = "0.0.0.0:1080"
 reorder = true
 paths = 2
 dns = ["9.9.9.9"]
+[bandwidth]
+up = "18M"
+down = "40M"
 [fec]
 enabled = true
 gen = 16

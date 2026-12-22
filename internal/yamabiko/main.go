@@ -272,7 +272,7 @@ func Main() {
 	if socksAddr := strings.TrimSpace(doc.Str("socks-listen", "")); proxyMode(doc) {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := runSocksMode(ctx, doc, cfg, addrs, exitNames, socksAddr, path, nil); err != nil {
+		if err := runSocksMode(ctx, doc, cfg, addrs, exitNames, socksAddr, path, nil); err != nil && !errors.Is(err, context.Canceled) {
 			log.Fatalf("yamabiko: socks mode: %v", err)
 		}
 		return
@@ -544,11 +544,15 @@ func Main() {
 		hosts: func() *netcfg.HostRoutes { return deskHosts }, devName: dev.Name(),
 	})
 	streams.setOpener(live) // the streams of the client a connection goes by
-	stopForwards, forwardDone, err := startTCPForwards(ctx, doc, live, nil)
-	if err != nil {
+	// Fatal exits skip defers. Finish wire cleanup on setup errors too.
+	stopTunnel := func() {
 		stop()
 		waitDesk()
-		waitWires(live.transports()...)
+		live.waitWires()
+	}
+	stopForwards, forwardDone, err := startTCPForwards(ctx, doc, live, nil)
+	if err != nil {
+		stopTunnel()
 		log.Fatalf("yamabiko: %v", err)
 	}
 	defer stopForwards()
@@ -594,6 +598,7 @@ func Main() {
 	if addr := doc.Str("metrics", ""); addr != "" {
 		stop, err := metrics.Serve(addr, live.Stats, live.Hops)
 		if err != nil {
+			stopTunnel()
 			log.Fatalf("yamabiko: metrics: %v", err)
 		}
 		defer stop()
@@ -602,6 +607,7 @@ func Main() {
 	if addr := doc.Str("control", ""); addr != "" {
 		stopControl, err := runControl(addr, live, live.names, path, engine, nsEngine, desk, stop)
 		if err != nil {
+			stopTunnel()
 			log.Fatalf("yamabiko: control: %v", err)
 		}
 		defer stopControl()
@@ -612,6 +618,7 @@ func Main() {
 	// tunnel's /1 halves, so they keep working untouched.
 	revert, err := netcfg.SetupSplitRoutes(direct, dev.Name(), pinned)
 	if err != nil {
+		stopTunnel()
 		log.Fatalf("yamabiko: split-route setup: %v", err)
 	}
 	defer revert()
@@ -674,6 +681,7 @@ func Main() {
 	if doc.Bool("gateway.enabled", false) {
 		undo, err := setupLANGateway(doc, dev.Name(), tunAddr)
 		if err != nil {
+			stopTunnel()
 			log.Fatalf("yamabiko: gateway: %v", err)
 		}
 		defer undo()
@@ -683,10 +691,8 @@ func Main() {
 	case <-ctx.Done():
 	case err := <-forwardDone:
 		log.Printf("yamabiko: %v", err)
-		stop()
 	}
-	waitDesk() // its resolvers' connections close while the routes still stand
-	waitWires(live.transports()...)
+	stopTunnel() // close resolvers and wires while the routes still stand
 }
 
 // parseExits builds the ordered exit list from the config: either `exits`

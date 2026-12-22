@@ -55,6 +55,8 @@ type liveClient struct {
 	routing atomic.Pointer[laneRouting]
 	moved   func(lane string)
 
+	transitions sync.WaitGroup // starts and retirements between entries in at/old
+
 	mu       sync.Mutex
 	want     map[string]string     // lane -> the exit it is set to
 	at       map[string]*liveRun   // lane -> the client that has its new connections; none: closed
@@ -259,6 +261,9 @@ func (l *liveClient) setLanes(lanes map[string]string, routing *laneRouting) {
 // one is started. A start nobody wants any more is given up, and a client no
 // lane has is left to finish. The caller holds l.mu.
 func (l *liveClient) reconcileLocked() {
+	if l.ctx.Err() != nil {
+		return
+	}
 	wanted := map[string]bool{}
 	for lane, exit := range l.want {
 		wanted[exit] = true
@@ -273,7 +278,7 @@ func (l *liveClient) reconcileLocked() {
 			ctx, cancel := context.WithCancel(l.ctx)
 			st := &liveStart{cancel: cancel}
 			l.starting[exit] = st
-			go l.bringUp(ctx, exit, st)
+			l.transitions.Go(func() { l.bringUp(ctx, exit, st) })
 		}
 	}
 	for exit, st := range l.starting {
@@ -339,7 +344,7 @@ func (l *liveClient) releaseLocked(r *liveRun) {
 		}
 	}
 	l.old = append(l.old, r)
-	go l.retire(r)
+	l.transitions.Go(func() { l.retire(r) })
 }
 
 // bringUp builds the client for an exit and starts it, again and again while
@@ -360,7 +365,7 @@ func (l *liveClient) bringUp(ctx context.Context, exit string, st *liveStart) {
 			stop := context.AfterFunc(ctx, cancel) // giving the start up gives the client up
 			if err = t.Start(cctx); err == nil {
 				l.mu.Lock()
-				if stop() && l.starting[exit] == st {
+				if stop() && ctx.Err() == nil && l.starting[exit] == st {
 					delete(l.starting, exit)
 					st.cancel() // the start is over; the client has its own context now
 					r := &liveRun{t: t, port: port, cancel: cancel, name: exit, offset: offset, since: time.Now()}
@@ -378,6 +383,7 @@ func (l *liveClient) bringUp(ctx context.Context, exit string, st *liveStart) {
 			}
 			stop()
 			cancel()
+			waitWires(t)
 		}
 		l.mux.Retire(port)
 		if ctx.Err() != nil {
@@ -428,6 +434,7 @@ func (l *liveClient) retire(r *liveRun) {
 		left := l.mux.Flows(r.port)
 		l.mux.Retire(r.port)
 		r.cancel()
+		waitWires(r.t)
 		log.Printf("yamabiko: %q stopped; %d quiet connection(s) of it go on %q if they wake", r.name, left, now)
 		return
 	}

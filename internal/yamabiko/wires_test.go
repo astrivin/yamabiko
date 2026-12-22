@@ -3,7 +3,9 @@
 package yamabiko
 
 import (
+	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/AFK-in-RL/tsubasa/relay"
@@ -16,19 +18,53 @@ type closingWire struct {
 
 func (w closingWire) WireClosed() <-chan struct{} { return w.closed }
 
-// yamabiko, told to stop, ends once its clients' wires have closed, and no
-// later than wireWait however long one takes.
+// A firewall operation can outlast the old two-second exit timer.
 func TestStoppingWaitsForTheWiresToClose(t *testing.T) {
-	soon, never := closingWire{closed: make(chan struct{})}, closingWire{closed: make(chan struct{})}
-	time.AfterFunc(150*time.Millisecond, func() { close(soon.closed) })
-	start := time.Now()
-	waitWires(soon)
-	if d := time.Since(start); d < 100*time.Millisecond || d > time.Second {
-		t.Fatalf("a wire that closed in 150 ms was waited for %v", d)
-	}
-	start = time.Now()
-	waitWires(never)
-	if d := time.Since(start); d < wireWait-100*time.Millisecond || d > wireWait+time.Second {
-		t.Fatalf("a wire that never closed was waited for %v, not %v", d, wireWait)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		soon := closingWire{closed: make(chan struct{})}
+		slow := closingWire{closed: make(chan struct{})}
+		time.AfterFunc(150*time.Millisecond, func() { close(soon.closed) })
+		time.AfterFunc(3*time.Second, func() { close(slow.closed) })
+		waitWires(nil, soon, closingWire{}, slow)
+		select {
+		case <-slow.closed:
+		default:
+			t.Fatal("returned before the last wire released its firewall rule")
+		}
+	})
+}
+
+type startingWire struct {
+	closingWire
+	started chan struct{}
+}
+
+func (w startingWire) Start(ctx context.Context) error {
+	close(w.started)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestShutdownWaitsForPendingLane(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		mux := relay.NewTunMuxOn(&fakeDev{})
+		live := newLiveClient(ctx, mux, []string{"a", "b"}, true, closingWire{}, mux.Port(), cancel, "a")
+		next := startingWire{closingWire{closed: make(chan struct{})}, make(chan struct{})}
+		live.build = func(string, *relay.TunPort) (relay.Transport, int, error) { return next, 1, nil }
+		live.setLanes(map[string]string{"extra": "b"}, nil)
+		<-next.started
+		cancel()
+		done := make(chan struct{})
+		go func() { live.waitWires(); close(done) }()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("shutdown skipped a lane that was still starting")
+		default:
+		}
+		close(next.closed)
+		<-done
+	})
 }
