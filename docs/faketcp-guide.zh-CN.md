@@ -1,14 +1,18 @@
 # FakeTCP、Android CLI与TCP转发
 
+> 310.30 使用线协议 v2。升级时请同时更新服务端和客户端。两个端点会分别协商
+> 精确恢复反馈与固定下载速率。原生 310.30 可以使用标准反馈和本地固定上传。
+> 设置固定下载速率需要支持该扩展的服务端并启用 Streams。
+
 本分支的完整服务端/客户端配套教程维护在核心仓库：
 
-[构建、部署、IPv6、SNI、多路径、端口变化、Android与TCP转发教程](https://github.com/astrivin/tsubasa/blob/feat/faketcp-android-forward/docs/faketcp-guide.zh-CN.md)。
+[构建、部署、IPv6、SNI、多路径、端口变化、Android与TCP转发教程](https://github.com/astrivin/tsubasa/blob/main/docs/faketcp-guide.zh-CN.md)。
 
 客户端手动构建入口为 **Actions → Build**，选择默认分支并填写 `commit`、`targets` 和 `gui`，也可运行：
 
 ```sh
 gh workflow run build.yml -R astrivin/yamabiko \
-  --ref feat/faketcp-android-forward \
+  --ref main \
   -f targets=android-arm64,linux-amd64 -f gui=false
 ```
 
@@ -47,7 +51,7 @@ WITH_GUI=0 bash deploy/build-release.sh local android/arm64
 
 Android 蜂窝修复无需额外配置。升级可执行文件后，可使用原配置测试蜂窝冷启动和
 Wi-Fi/蜂窝双向切换；详见核心仓库的
-[本轮方案及验证记录](https://github.com/astrivin/tsubasa/blob/feat/faketcp-android-forward/docs/cellular-faketcp-validation.md)。
+[本轮方案及验证记录](https://github.com/astrivin/tsubasa/blob/main/docs/cellular-faketcp-validation.md)。
 
 ## 本轮验证
 

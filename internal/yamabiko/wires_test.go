@@ -49,10 +49,10 @@ func TestShutdownWaitsForPendingLane(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		mux := relay.NewTunMuxOn(&fakeDev{})
+		mux := newTunMux(nil)
 		live := newLiveClient(ctx, mux, []string{"a", "b"}, true, closingWire{}, mux.Port(), cancel, "a")
 		next := startingWire{closingWire{closed: make(chan struct{})}, make(chan struct{})}
-		live.build = func(string, *relay.TunPort) (relay.Transport, int, error) { return next, 1, nil }
+		live.build = func(string, *tunPort) (relay.Transport, int, error) { return next, 1, nil }
 		live.setLanes(map[string]string{"extra": "b"}, nil)
 		<-next.started
 		cancel()
