@@ -15,4 +15,4 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 )
 
-replace github.com/AFK-in-RL/tsubasa => github.com/astrivin/tsubasa v0.0.0-20261223031550-08fca196e69f
+replace github.com/AFK-in-RL/tsubasa => github.com/astrivin/tsubasa v0.0.0-20261223044314-7c6990b7e643
