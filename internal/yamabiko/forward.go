@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/AFK-in-RL/tsubasa/conf"
+	"github.com/AFK-in-RL/yamabiko/internal/splice"
 )
 
 type tcpForward struct{ listen, target string }
@@ -133,17 +134,5 @@ func spliceForward(ctx context.Context, local, remote net.Conn) {
 	defer closeBoth()
 	stop := context.AfterFunc(ctx, closeBoth)
 	defer stop()
-	copyTo := func(dst, src net.Conn) {
-		if _, err := io.Copy(dst, src); err != nil {
-			closeBoth()
-		} else if cw, ok := dst.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		} else {
-			_ = dst.Close()
-		}
-	}
-	done := make(chan struct{})
-	go func() { copyTo(remote, local); close(done) }()
-	copyTo(local, remote)
-	<-done
+	splice.TCP(local, local, remote)
 }

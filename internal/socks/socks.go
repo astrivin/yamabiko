@@ -35,6 +35,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	pipe "github.com/AFK-in-RL/yamabiko/internal/splice"
 )
 
 const (
@@ -630,20 +632,5 @@ func (s *Server) dial(ctx context.Context, target string) (net.Conn, error) {
 
 // splice preserves a half-close in either direction. An error ends both.
 func splice(a net.Conn, buffered *bufio.Reader, b net.Conn) {
-	done := make(chan struct{}, 2)
-	cp := func(dst net.Conn, src io.Reader) {
-		if _, err := io.Copy(dst, src); err != nil {
-			_ = a.Close()
-			_ = b.Close()
-		} else if cw, ok := dst.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		} else {
-			_ = dst.Close()
-		}
-		done <- struct{}{}
-	}
-	go cp(b, buffered) // includes bytes read ahead during the handshake
-	go cp(a, b)
-	<-done
-	<-done
+	pipe.TCP(a, buffered, b)
 }

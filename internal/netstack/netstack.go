@@ -16,12 +16,13 @@ package netstack
 import (
 	"context"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	pipe "github.com/AFK-in-RL/yamabiko/internal/splice"
 
 	"github.com/sagernet/gvisor/pkg/buffer"
 	"github.com/sagernet/gvisor/pkg/tcpip"
@@ -246,22 +247,15 @@ func (e *Engine) relay(network string, app net.Conn, dst string) {
 	splice(app, remote, idle)
 }
 
-// splice copies bytes in both directions until either side closes. When idle > 0
-// (UDP) each direction uses an idle read deadline so a quiet flow is reaped, since
-// UDP never signals EOF on its own; TCP (idle == 0) relies on EOF/CloseWrite.
+// UDP has no EOF and uses idle deadlines in each direction.
 func splice(a, b net.Conn, idle time.Duration) {
+	if idle == 0 {
+		pipe.TCP(a, a, b)
+		return
+	}
 	done := make(chan struct{}, 2)
 	cp := func(dst, src net.Conn) {
-		if idle > 0 {
-			copyIdle(dst, src, idle)
-		} else {
-			if _, err := io.Copy(dst, src); err != nil {
-				_ = a.Close()
-				_ = b.Close()
-				done <- struct{}{}
-				return
-			}
-		}
+		copyIdle(dst, src, idle)
 		// Unblock the other direction.
 		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
