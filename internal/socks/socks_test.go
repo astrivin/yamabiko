@@ -295,3 +295,48 @@ func TestCancellationClosesEstablishedTarget(t *testing.T) {
 		t.Fatalf("target close timed out: %v", err)
 	}
 }
+
+func TestSpliceRemoteHalfClose(t *testing.T) {
+	pair := func() (*net.TCPConn, *net.TCPConn) {
+		ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		a, err := net.DialTCP("tcp4", nil, ln.Addr().(*net.TCPAddr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { a.Close() })
+		b, err := ln.AcceptTCP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { b.Close() })
+		for _, c := range []*net.TCPConn{a, b} {
+			c.SetDeadline(time.Now().Add(2 * time.Second))
+		}
+		return a, b
+	}
+	client, local := pair()
+	remote, target := pair()
+	done := make(chan struct{})
+	go func() { splice(local, bufio.NewReader(local), remote); close(done) }()
+	if err := target.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(client); err != nil {
+		t.Fatal(err)
+	}
+	const payload = "upload after response"
+	if _, err := io.WriteString(client, payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(target); err != nil || string(got) != payload {
+		t.Fatalf("upload %q: %v", got, err)
+	}
+	<-done
+}

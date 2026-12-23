@@ -435,7 +435,7 @@ func (s *Server) handleSocks5(ctx context.Context, c net.Conn, br *bufio.Reader,
 	if err := c.SetDeadline(time.Time{}); err != nil {
 		return
 	}
-	splice(clientRW{br, c}, remote)
+	splice(c, br, remote)
 }
 
 // readSocksAddr reads the address part for the given atyp.
@@ -573,7 +573,7 @@ func (s *Server) handleHTTP(ctx context.Context, c net.Conn, br *bufio.Reader, i
 	if err := c.SetDeadline(time.Time{}); err != nil {
 		return
 	}
-	splice(clientRW{br, c}, remote)
+	splice(c, br, remote)
 }
 
 // basicKey reads a Proxy-Authorization value of the Basic scheme and gives
@@ -628,37 +628,22 @@ func (s *Server) dial(ctx context.Context, target string) (net.Conn, error) {
 	return s.dialer.DialContext(dctx, "tcp", target)
 }
 
-// clientRW reads from a bufio.Reader (so bytes buffered during the handshake are
-// not lost) and writes to the underlying conn.
-type clientRW struct {
-	r *bufio.Reader
-	c net.Conn
-}
-
-func (rw clientRW) Read(p []byte) (int, error)  { return rw.r.Read(p) }
-func (rw clientRW) Write(p []byte) (int, error) { return rw.c.Write(p) }
-func (rw clientRW) Close() error                { return rw.c.Close() }
-
-// splice copies bytes in both directions until either side ends.
-func splice(a io.ReadWriteCloser, b net.Conn) {
+// splice preserves a half-close in either direction. An error ends both.
+func splice(a net.Conn, buffered *bufio.Reader, b net.Conn) {
 	done := make(chan struct{}, 2)
-	cp := func(dst io.Writer, src io.Reader, closeDst func()) {
+	cp := func(dst net.Conn, src io.Reader) {
 		if _, err := io.Copy(dst, src); err != nil {
 			_ = a.Close()
 			_ = b.Close()
+		} else if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
 		} else {
-			closeDst()
+			_ = dst.Close()
 		}
 		done <- struct{}{}
 	}
-	go cp(b, a, func() {
-		if cw, ok := b.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		} else {
-			_ = b.Close()
-		}
-	})
-	go cp(a, b, func() { _ = a.Close() })
+	go cp(b, buffered) // includes bytes read ahead during the handshake
+	go cp(a, b)
 	<-done
 	<-done
 }
