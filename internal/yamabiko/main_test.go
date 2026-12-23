@@ -3,10 +3,53 @@
 package yamabiko
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"github.com/AFK-in-RL/tsubasa/conf"
 )
+
+func TestTUNCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		installed []string
+		want      []string
+	}{
+		{"before client", []string{"engine"}, []string{"stop", "engine"}},
+		{"IPv6 failure", []string{"engine", "routes"}, []string{"stop", "desk", "wires", "routes", "engine"}},
+		{"gateway failure", []string{"engine", "routes", "IPv6", "DNS"}, []string{"stop", "desk", "wires", "DNS", "IPv6", "routes", "engine"}},
+		{"cancel", []string{"engine", "routes", "IPv6", "DNS", "gateway"}, []string{"stop", "desk", "wires", "gateway", "DNS", "IPv6", "routes", "engine"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var got []string
+			record := func(name string) func() {
+				return func() {
+					if ctx.Err() == nil {
+						t.Fatalf("%s ran before cancellation", name)
+					}
+					got = append(got, name)
+				}
+			}
+			c := tunCleanup{stop: func() { cancel(); got = append(got, "stop") }}
+			if tc.name != "before client" {
+				c.waitDesk, c.waitWires = record("desk"), record("wires")
+			}
+			for _, name := range tc.installed {
+				c.add(record(name))
+			}
+			if tc.name == "cancel" {
+				cancel()
+			}
+			c.close()
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("cleanup order %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestParseExits(t *testing.T) {
 	// exits + active: active must be moved first (numeric addrs avoid DNS).
